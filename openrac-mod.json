@@ -2,11 +2,11 @@
   "format": 2,
   "id": "vendor-buy-all",
   "name": "Vendor Buy All",
-  "version": "0.2.2-dev.3",
+  "version": "0.2.2-dev.4",
   "author": "glawks",
   "description": "Buy all ammunition for owned weapons at the Gadgetron or Megacorp vendor, with normal prices, device-aware prompts and purchase feedback.",
   "license": "MIT",
-  "api": "1.31",
+  "api": "1.42",
   "games": {
     "rac1": [
       "pal",

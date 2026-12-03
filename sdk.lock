@@ -1,7 +1,1 @@
-{
-  "version": "1.31.0",
-  "source_repository": "https://github.com/OpenRAC/OpenRAC.git",
-  "source_commit": "cbb5ea2f8e0a4a75b1ad1a50e70acdd83bb10522",
-  "source_path": "sdk",
-  "note": "Dev-only SDK 1.31 pinned to the merged PR #691 commit; main stable SDK is unaffected."
-}
+{"version": "1.42.0", "url": "https://github.com/OpenRAC/OpenRAC/releases/download/sdk-v1.42.0/openrac-mod-sdk-1.42.0.zip", "sha256": "f16093e5bc93a697be5a69bdf80c2cb87b9c8d8e2f0105af9d76cc0e8ee7bcf1"}

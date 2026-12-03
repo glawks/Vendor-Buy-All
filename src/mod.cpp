@@ -8,6 +8,7 @@
 #include "openrac/games/rac2.hpp"
 #include "purchase_plan.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -65,6 +66,8 @@ Texture s_texture = nullptr;
 Scissor s_scissor = nullptr;
 Sound s_sound = nullptr;
 Rect s_rect = nullptr;
+int s_panel_pixel = 0;
+bool s_vector_prompt = false;
 bool s_square_was_down = false;
 bool s_square_just_pressed = false;
 bool s_show_hud = true;
@@ -138,6 +141,98 @@ void draw_hud(openrac::Mod& mod) {
     // cell with the current input's prompt, just as it does for the vendor's Exit icon.
     line("\x13 Buy all", y, 0.85f);
     line(description, y + 16.0f, 0.60f);
+}
+
+// Host overlay: procedural coloured quads, without any packaged texture assets.
+// All rendering uses the atomic HUD quote, never guest memory on the render thread.
+struct Point { float x, y; };
+using Octagon = std::array<Point, 8>;
+
+Octagon panel_outline(float cx, float cy, float hw, float hh,
+                      float cut_x, float cut_y) {
+    return {{{cx-hw+cut_x, cy-hh}, {cx+hw-cut_x, cy-hh},
+             {cx+hw, cy-hh+cut_y}, {cx+hw, cy+hh-cut_y},
+             {cx+hw-cut_x, cy+hh}, {cx-hw+cut_x, cy+hh},
+             {cx-hw, cy+hh-cut_y}, {cx-hw, cy-hh+cut_y}}};
+}
+
+void panel_quad(const openrac_overlay* o, Point a, Point b, Point c, Point d,
+                std::uint32_t rgba) {
+    const float xy[] = {a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y};
+    const float uv[] = {0,0,1,0,0,1,1,1};
+    openrac::overlay_image_quad(o, s_panel_pixel, xy, uv, rgba);
+}
+
+void panel_ring(const openrac_overlay* o, const Octagon& outer,
+                const Octagon& inner, std::uint32_t rgba) {
+    for (std::size_t i = 0; i < outer.size(); ++i) {
+        const auto j = (i+1) % outer.size();
+        panel_quad(o, outer[i], outer[j], inner[i], inner[j], rgba);
+    }
+}
+
+void panel_fill(const openrac_overlay* o, const Octagon& p, std::uint32_t rgba) {
+    // Three non-overlapping trapezoids/rectangles: no alpha accumulation at the centre.
+    panel_quad(o, p[0], p[1], p[7], p[2], rgba);
+    panel_quad(o, p[7], p[2], p[6], p[3], rgba);
+    panel_quad(o, p[6], p[3], p[5], p[4], rgba);
+}
+
+void draw_vector_prompt(void*, const openrac_overlay* o) {
+    if (!s_show_hud || !s_panel_pixel || !openrac::overlay_has_images(o) ||
+        openrac::overlay_layer(o) != OPENRAC_OVERLAY_LAYER_TOP ||
+        !o->text || !o->text_width || !o->rect) return;
+    const auto bits = s_hud.load(std::memory_order_acquire);
+    const auto hint = static_cast<buy_all_ammo::Hint>(bits & kHudKindMask);
+    const auto cost = static_cast<std::uint32_t>(bits >> kHudCostShift);
+    char description[96];
+    std::uint32_t status_color = 0xF0F6F9FFu;
+    switch (hint) {
+        case buy_all_ammo::Hint::Buy:
+            std::snprintf(description, sizeof description, "%u bolts", cost); break;
+        case buy_all_ammo::Hint::Partial:
+            std::snprintf(description, sizeof description, "%u bolts (partial)", cost); break;
+        case buy_all_ammo::Hint::Full:
+            std::snprintf(description, sizeof description, "Ammo Full");
+            status_color = 0xAEC1CBFFu; break;
+        case buy_all_ammo::Hint::Insufficient:
+            std::snprintf(description, sizeof description, "Not enough bolts");
+            status_color = 0xEF9D87FFu; break;
+        case buy_all_ammo::Hint::Purchased:
+            std::snprintf(description, sizeof description, "Bought: %u bolts", cost);
+            status_color = 0xB2E8CAFFu; break;
+        default: return;
+    }
+    const bool left = s_hud_position == "vendor_left";
+    const float aspect = o->aspect > 0.1f ? o->aspect : 4.0f/3.0f;
+    // Native vendor controls are centred in the 4:3 portion of a wider picture.
+    const float sx = std::min(1.0f, (4.0f/3.0f)/aspect);
+    const float cx = 256.0f + ((left ? 76.0f : 410.0f)-256.0f)*sx;
+    const float cy = left ? 245.0f : s_hud_position == "top_right" ? 48.0f : 407.0f;
+    const float hw = 58.0f*sx, hh = 19.0f;
+    const float cut = 8.0f;
+    const auto outline = [&](float inset) {
+        return panel_outline(cx, cy, hw-inset*sx, hh-inset,
+                             (cut-inset*0.42f)*sx, cut-inset*0.42f);
+    };
+    const auto outer = outline(0), bevel = outline(2.8f), dark = outline(4.4f),
+               inner = outline(5.4f);
+    panel_ring(o, outer, bevel, 0x609FBEFFu);
+    panel_ring(o, bevel, dark, 0x061E2CFFu);
+    panel_ring(o, dark, inner, 0x4C91B0FFu);
+    panel_fill(o, inner, 0x123B50D9u); // 85% opacity, as in the prototype.
+    o->rect(o->context, cx-42.0f*sx, cy+1.0f, 84.0f*sx, 0.65f, 0x50849E8Cu);
+    const auto line = [&](const char* str, float y, float height, std::uint32_t color) {
+        const float max_width = 99.0f*sx;
+        float w = o->text_width(o->context, height, str);
+        if (w > max_width) {
+            height *= max_width/w;
+            w = o->text_width(o->context, height, str);
+        }
+        o->text(o->context, cx-w*0.5f, y, height, color, str);
+    };
+    line(OPENRAC_UI_SQUARE " Buy All", cy-13.0f, 12.0f, 0xF0F6F9FFu);
+    line(description, cy+3.0f, 8.5f, status_color);
 }
 
 void touch_buy_button(openrac::Mod& mod, bool visible) {
@@ -274,11 +369,27 @@ void load_rac2(openrac::Mod& mod) {
     s_scissor = mod.required_function<Scissor>(pal ? "func_002FD678" : us2 ? "func_002FD4B0" : "func_002FC620");
     s_sound = mod.required_function<Sound>("func_002E5CF8");
     s_rect = mod.required_function<Rect>(pal ? "func_0027E338" : us2 ? "func_0027E4D0" : "func_0027DE50");
-    mod.hook<openrac::rac2::Vendor_DrawList>([&mod](auto original) {
-        // The list establishes its own scissor after our text, so its clipping is preserved.
-        draw_hud(mod);
-        original();
-    });
+    s_vector_prompt = false;
+    s_panel_pixel = 0;
+    if (s_show_hud && mod.has_overlay_images() && mod.has_overlay_phases()) {
+        const std::uint8_t white[] = {255, 255, 255, 255};
+        s_panel_pixel = mod.overlay_image_create(1, 1, white, false);
+        if (s_panel_pixel > 0) {
+            s_vector_prompt = mod.on_overlay_phases(draw_vector_prompt, nullptr,
+                OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_PLAYING);
+            if (!s_vector_prompt) {
+                mod.overlay_image_destroy(s_panel_pixel);
+                s_panel_pixel = 0;
+            }
+        }
+    }
+    if (!s_vector_prompt) {
+        mod.hook<openrac::rac2::Vendor_DrawList>([&mod](auto original) {
+            // Preserve the known native rectangle/text path when the host overlay is refused.
+            draw_hud(mod);
+            original();
+        });
+    }
 
     mod.on_pad([](int port, std::uint8_t* report, int size) {
         if (port != 0 || report == nullptr || size < 2) return;
@@ -290,7 +401,7 @@ void load_rac2(openrac::Mod& mod) {
     });
 
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
-    mod.info("Vendor Buy All 0.2.2-dev.3: Square / Xbox X, vendor HUD and Android touch button");
+    mod.info("Vendor Buy All 0.2.2-dev.4: Square / Xbox X, vendor HUD and Android touch button");
 }
 } // namespace
 
@@ -301,4 +412,4 @@ void load(openrac::Mod& mod) {
     else throw openrac::Error("Vendor Buy All supports RAC1 and RAC2");
 }
 }
-OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.3", load)
+OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.4", load)

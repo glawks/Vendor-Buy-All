@@ -11,7 +11,7 @@ if(NOT OpenRACMod_DIR)
     set(OpenRACMod_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.sdk/openrac-mod-sdk-${sdk_version}/cmake")
   endif()
 endif()
-find_package(OpenRACMod 1.31 REQUIRED)
+find_package(OpenRACMod 1.42 REQUIRED)
 
 openrac_add_mod(vendor_buy_all MANIFEST openrac-mod.json SOURCES src/mod.cpp src/rac1.cpp)
 # The OpenRAC SDK packages README/LICENSE automatically but not a manifest's touch file.
