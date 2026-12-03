@@ -95,7 +95,7 @@ void draw_hud(openrac::Mod& mod) {
         case buy_all_ammo::Hint::Partial:
             std::snprintf(description, sizeof description, "%u bolts (partial)", cost); break;
         case buy_all_ammo::Hint::Full:
-            std::snprintf(description, sizeof description, "Ammo full"); break;
+            std::snprintf(description, sizeof description, "Ammo Full"); break;
         case buy_all_ammo::Hint::Insufficient:
             std::snprintf(description, sizeof description, "Not enough bolts"); break;
         case buy_all_ammo::Hint::Purchased:
@@ -105,7 +105,12 @@ void draw_hud(openrac::Mod& mod) {
     const bool left = s_hud_position == "vendor_left";
     // A separate box below the normal Buy control, in the centred game UI.
     const float centre_x = left ? 76.0f : 410.0f;
-    const float y = left ? 215.0f : s_hud_position == "top_right" ? 35.0f : 391.0f;
+    const float panel_cy = left ? 239.5f : s_hud_position == "top_right" ? 48.0f : 407.0f;
+    // The native NTSC vendor uses its centred 416-line visible picture; the host
+    // overlay normalises the displayed picture to 448 units. PAL keeps the
+    // existing vendor's vertical scale and offset below.
+    const float y = s_vector_prompt ? (panel_cy - 13.0f) * (416.0f/448.0f)
+        : left ? 215.0f : s_hud_position == "top_right" ? 35.0f : 391.0f;
     // PAL's vendor stretches its vertical coordinates by 1.2 and offsets them by four.
     const bool pal = mod.version() == "pal";
     const float scale_y = pal ? 1.2f : 1.0f;
@@ -114,7 +119,7 @@ void draw_hud(openrac::Mod& mod) {
                                     mod.version() == "ntsc2" ? 0x00263EB0u : 0x00263EF0u);
     if (!glyphs) return;
     openrac::StackFrame frame(mod, 192);
-    const auto line = [&](const char* text, float at_y, float scale) {
+    const auto line = [&](const char* text, float at_y, float scale, std::uint32_t color) {
         float width = 0.0f;
         for (std::size_t i = 0; i <= std::char_traits<char>::length(text); ++i) {
             const auto character = static_cast<std::uint8_t>(text[i]);
@@ -122,12 +127,12 @@ void draw_hud(openrac::Mod& mod) {
             if (character) width += mod.memory().read<std::int8_t>(glyphs + character * 4u + 3u) * scale;
         }
         // Keep long prices/statuses within the panel too, using the actual font metrics.
-        const float max_width = left ? 96.0f : 145.0f;
+        const float max_width = s_vector_prompt ? (left ? 104.0f : 98.0f) : (left ? 96.0f : 145.0f);
         if (width > max_width) {
             scale *= max_width / width;
             width = max_width;
         }
-        s_print(centre_x - width * 0.5f, at_y * scale_y + offset_y, 0x80F0F0F0u, frame.address(), -1,
+        s_print(centre_x - width * 0.5f, at_y * scale_y + offset_y, color, frame.address(), -1,
                 scale, s_texture(2), glyphs);
     };
     s_scissor(0, 511, 0, pal ? 511 : 447);
@@ -135,12 +140,21 @@ void draw_hud(openrac::Mod& mod) {
     // Native GS colours are AABBGGRR. A border and inset tie both lines together.
     const int box_left = static_cast<int>(centre_x - 58.0f);
     const int box_right = static_cast<int>(centre_x + 58.0f);
-    s_rect(screen_y(y - 5.0f), screen_y(y + 30.0f), box_left, box_right, 0x807CADBFu);
-    s_rect(screen_y(y - 4.0f), screen_y(y + 29.0f), box_left + 1, box_right - 1, 0x7032240Bu);
+    if (!s_vector_prompt) {
+        s_rect(screen_y(y - 5.0f), screen_y(y + 30.0f), box_left, box_right, 0x807CADBFu);
+        s_rect(screen_y(y - 4.0f), screen_y(y + 29.0f), box_left + 1, box_right - 1, 0x7032240Bu);
+    }
     // RAC2's Square glyph, not a literal controller name. OpenRAC replaces this font
     // cell with the current input's prompt, just as it does for the vendor's Exit icon.
-    line("\x13 Buy all", y, 0.85f);
-    line(description, y + 16.0f, 0.60f);
+    std::uint32_t status_color = 0x80F0F0F0u;
+    if (s_vector_prompt) {
+        // Native GS format: AABBGGRR; 0x80 is fully opaque.
+        if (hint == buy_all_ammo::Hint::Full) status_color = 0x80CBC1AEu;
+        else if (hint == buy_all_ammo::Hint::Insufficient) status_color = 0x80879DEFu;
+        else if (hint == buy_all_ammo::Hint::Purchased) status_color = 0x80CAE8B2u;
+    }
+    line("\x13 Buy All", y, 0.85f, 0x80F0F0F0u);
+    line(description, y + 16.0f, 0.60f, status_color);
 }
 
 // Host overlay: procedural coloured quads, without any packaged texture assets.
@@ -179,30 +193,14 @@ void panel_fill(const openrac_overlay* o, const Octagon& p, std::uint32_t rgba) 
 }
 
 void draw_vector_prompt(void*, const openrac_overlay* o) {
+    // Draw only the frame beneath the game's native text. The top-layer
+    // callback deliberately does nothing to avoid covering or duplicating it.
     if (!s_show_hud || !s_panel_pixel || !openrac::overlay_has_images(o) ||
-        openrac::overlay_layer(o) != OPENRAC_OVERLAY_LAYER_TOP ||
-        !o->text || !o->text_width || !o->rect) return;
+        openrac::overlay_layer(o) != OPENRAC_OVERLAY_LAYER_UNDER_HUD ||
+        !o->rect) return;
     const auto bits = s_hud.load(std::memory_order_acquire);
     const auto hint = static_cast<buy_all_ammo::Hint>(bits & kHudKindMask);
-    const auto cost = static_cast<std::uint32_t>(bits >> kHudCostShift);
-    char description[96];
-    std::uint32_t status_color = 0xF0F6F9FFu;
-    switch (hint) {
-        case buy_all_ammo::Hint::Buy:
-            std::snprintf(description, sizeof description, "%u bolts", cost); break;
-        case buy_all_ammo::Hint::Partial:
-            std::snprintf(description, sizeof description, "%u bolts (partial)", cost); break;
-        case buy_all_ammo::Hint::Full:
-            std::snprintf(description, sizeof description, "Ammo Full");
-            status_color = 0xAEC1CBFFu; break;
-        case buy_all_ammo::Hint::Insufficient:
-            std::snprintf(description, sizeof description, "Not enough bolts");
-            status_color = 0xEF9D87FFu; break;
-        case buy_all_ammo::Hint::Purchased:
-            std::snprintf(description, sizeof description, "Bought: %u bolts", cost);
-            status_color = 0xB2E8CAFFu; break;
-        default: return;
-    }
+    if (hint == buy_all_ammo::Hint::Hidden) return;
     const bool left = s_hud_position == "vendor_left";
     const float aspect = o->aspect > 0.1f ? o->aspect : 4.0f/3.0f;
     // Native vendor controls are centred in the 4:3 portion of a wider picture.
@@ -216,25 +214,15 @@ void draw_vector_prompt(void*, const openrac_overlay* o) {
         return panel_outline(cx, cy, hw-inset*sx, hh-inset,
                              (cut-inset*0.42f)*sx, cut-inset*0.42f);
     };
-    const auto outer = outline(0), bevel = outline(2.8f), dark = outline(4.4f),
-               inner = outline(5.4f);
+    const auto outer = outline(0), bevel = outline(3.5f), dark = outline(5.0f),
+               inner = outline(6.0f);
     panel_ring(o, outer, bevel, 0x609FBEFFu);
     panel_ring(o, bevel, dark, 0x061E2CFFu);
     panel_ring(o, dark, inner, 0x4C91B0FFu);
-    panel_fill(o, inner, 0x123B50D9u); // 85% opacity, as in the prototype.
+    panel_fill(o, inner, 0x082A3BD9u); // Darker vendor-style blue, still 85% opacity.
     const float divider_hw = (left ? 45.0f : 42.0f)*sx;
     o->rect(o->context, cx-divider_hw, cy+1.0f, divider_hw*2.0f, 0.65f, 0x50849E8Cu);
-    const auto line = [&](const char* str, float y, float height, std::uint32_t color) {
-        const float max_width = (left ? 105.0f : 99.0f)*sx;
-        float w = o->text_width(o->context, height, str);
-        if (w > max_width) {
-            height *= max_width/w;
-            w = o->text_width(o->context, height, str);
-        }
-        o->text(o->context, cx-w*0.5f, y, height, color, str);
-    };
-    line(OPENRAC_UI_SQUARE " Buy All", cy-13.0f, 12.0f, 0xF0F6F9FFu);
-    line(description, cy+3.0f, 8.5f, status_color);
+
 }
 
 void touch_buy_button(openrac::Mod& mod, bool visible) {
@@ -378,20 +366,21 @@ void load_rac2(openrac::Mod& mod) {
         s_panel_pixel = mod.overlay_image_create(1, 1, white, false);
         if (s_panel_pixel > 0) {
             s_vector_prompt = mod.on_overlay_phases(draw_vector_prompt, nullptr,
-                OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_PLAYING);
+                OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_UNDER_HUD);
             if (!s_vector_prompt) {
                 mod.overlay_image_destroy(s_panel_pixel);
                 s_panel_pixel = 0;
             }
         }
     }
-    if (!s_vector_prompt) {
-        mod.hook<openrac::rac2::Vendor_DrawList>([&mod](auto original) {
-            // Preserve the known native rectangle/text path when the host overlay is refused.
-            draw_hud(mod);
-            original();
-        });
-    }
+    // Always render text through the native vendor hook. Only the fallback
+    // draws its old rectangle, so the vector and legacy frames cannot coexist.
+    mod.hook<openrac::rac2::Vendor_DrawList>([&mod](auto original) {
+        draw_hud(mod);
+        original();
+    });
+    mod.info(s_vector_prompt ? "RAC2 Buy All: under-HUD vector frame + native text"
+                             : "RAC2 Buy All: legacy native frame + text");
 
     mod.on_pad([](int port, std::uint8_t* report, int size) {
         if (port != 0 || report == nullptr || size < 2) return;
@@ -403,7 +392,7 @@ void load_rac2(openrac::Mod& mod) {
     });
 
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
-    mod.info("Vendor Buy All 0.2.2-dev.5: Square / Xbox X, vendor HUD and Android touch button");
+    mod.info("Vendor Buy All 0.2.2-dev.6: Square / Xbox X, vendor HUD and Android touch button");
 }
 } // namespace
 
@@ -414,4 +403,4 @@ void load(openrac::Mod& mod) {
     else throw openrac::Error("Vendor Buy All supports RAC1 and RAC2");
 }
 }
-OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.5", load)
+OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.6", load)
