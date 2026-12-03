@@ -21,7 +21,7 @@ Buy ammunition for all your owned weapons in one action at the Gadgetron vendor 
 | Ratchet & Clank | PAL, NTSC-U |
 | Ratchet & Clank 2: Going Commando | NTSC-U v1.01, PAL, NTSC-U v2.00 |
 
-The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. Requires OpenRAC with **mod API 1.20 or later**.
+The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. The stable v0.2.1 release requires OpenRAC mod API 1.20 or later; this development build requires API 1.42.
 
 ## Installation
 
@@ -40,7 +40,7 @@ You can also [download `vendor-buy-all-0.2.1.zip`](https://github.com/glawks/Ven
 
 The panel shows the purchase cost, partial-refill quote, ammo-full status or insufficient bolts. After purchasing, it displays `AMMO BOUGHT FOR 200 BOLTS` (with the actual price) without a button icon. It disappears when you leave the vendor or enter a normal purchase dialog.
 
-**Going Commando (RAC2):** the vendor prompt now uses procedural bevelled borders, native translucent fill and native vendor text with device-aware glyphs. Purchase logic is unchanged. The original native drawing path is retained if overlay initialization fails. **RAC2 vendor HUD position** offers three locations. **Show vendor ammo HUD** controls prompt visibility in both games.
+**Going Commando (RAC2):** the vendor prompt now uses procedural bevelled borders, native translucent fill and native vendor text with device-aware glyphs. Purchase logic is unchanged. The original native drawing path is retained if overlay initialization fails. **RAC2 vendor HUD position** offers three locations. **Show vendor ammo HUD** controls prompt visibility in both games; Buy All remains functional when the prompt is hidden.
 
 **Compatibility:** this test build requires OpenRAC mod API 1.42. The SDK release ZIP is checksum-pinned in `sdk.lock`.
 
