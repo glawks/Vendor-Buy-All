@@ -18,6 +18,10 @@ assert lock["version"] == "1.42.0"
 assert lock["sha256"] == "f16093e5bc93a697be5a69bdf80c2cb87b9c8d8e2f0105af9d76cc0e8ee7bcf1"
 assert manifest["hooks"] == ["rac2.vendor.draw_list"]
 assert (root / "src/purchase_plan.hpp").is_file()
+assert [setting["key"] for setting in manifest["settings"]] == ["show_hud"]
+assert manifest["settings"][0]["type"] == "bool"
+assert manifest["settings"][0]["default"] is True
+assert "prompt_position" not in source
 assert manifest["license"] == "MIT"
 assert (root / "LICENSE").is_file(), "Ship the declared MIT license with all releases"
 print(f'Preflight passed: {manifest["id"]} {manifest["version"]}')

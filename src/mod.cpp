@@ -55,7 +55,10 @@ constexpr unsigned kHudCostShift = 8;
 
 // Published atomically so the renderer never accesses the game memory or torn HUD data.
 std::atomic<std::uint64_t> s_hud{0};
-std::string s_hud_position;
+constexpr float kPanelCentreX = 76.0f;
+constexpr float kPanelCentreY = 239.5f;
+constexpr float kPanelHalfWidth = 61.0f;
+constexpr float kPanelHalfHeight = 20.5f;
 using Print = void (*)(float, float, std::uint64_t, openrac::gaddr, int, float, std::uint64_t, openrac::gaddr);
 using Texture = std::uint64_t (*)(int);
 using Scissor = void (*)(int, int, int, int);
@@ -102,15 +105,14 @@ void draw_hud(openrac::Mod& mod) {
             std::snprintf(description, sizeof description, "Bought: %u bolts", cost); break;
         default: return;
     }
-    const bool left = s_hud_position == "vendor_left";
-    // A separate box below the normal Buy control, in the centred game UI.
-    const float centre_x = left ? 76.0f : 410.0f;
-    const float panel_cy = left ? 239.5f : s_hud_position == "top_right" ? 48.0f : 407.0f;
+    // Fixed, tested position below the native Buy control.
+    const float centre_x = kPanelCentreX;
+    const float panel_cy = kPanelCentreY;
     // The native NTSC vendor uses its centred 416-line visible picture; the host
     // overlay normalises the displayed picture to 448 units. PAL keeps the
     // existing vendor's vertical scale and offset below.
     const float y = s_vector_prompt ? (panel_cy - 13.0f) * (416.0f/448.0f)
-        : left ? 215.0f : s_hud_position == "top_right" ? 35.0f : 391.0f;
+        : 215.0f;
     // PAL's vendor stretches its vertical coordinates by 1.2 and offsets them by four.
     const bool pal = mod.version() == "pal";
     const float scale_y = pal ? 1.2f : 1.0f;
@@ -127,7 +129,7 @@ void draw_hud(openrac::Mod& mod) {
             if (character) width += mod.memory().read<std::int8_t>(glyphs + character * 4u + 3u) * scale;
         }
         // Keep long prices/statuses within the panel too, using the actual font metrics.
-        const float max_width = s_vector_prompt ? (left ? 104.0f : 98.0f) : (left ? 96.0f : 145.0f);
+        const float max_width = s_vector_prompt ? 104.0f : 96.0f;
         if (width > max_width) {
             scale *= max_width / width;
             width = max_width;
@@ -149,8 +151,8 @@ void draw_hud(openrac::Mod& mod) {
         // Fill slightly under the opaque vector border to hide integer steps.
         // Each band is disjoint, so translucent colour is never accumulated.
         const float native_y = panel_cy * (416.0f/448.0f);
-        const float hh = left ? 20.5f : 19.0f;
-        const int half_w = left ? 58 : 55;
+        const float hh = kPanelHalfHeight;
+        const int half_w = 58;
         const int top = screen_y(native_y - (hh - 2.5f) * (416.0f/448.0f));
         const int bottom = screen_y(native_y + (hh - 2.5f) * (416.0f/448.0f));
         const int corner_rows = std::max(1, screen_y(native_y + 6.0f*(416.0f/448.0f)) - screen_y(native_y));
@@ -213,14 +215,13 @@ void draw_vector_prompt(void*, const openrac_overlay* o) {
     const auto bits = s_hud.load(std::memory_order_acquire);
     const auto hint = static_cast<buy_all_ammo::Hint>(bits & kHudKindMask);
     if (hint == buy_all_ammo::Hint::Hidden) return;
-    const bool left = s_hud_position == "vendor_left";
     const float aspect = o->aspect > 0.1f ? o->aspect : 4.0f/3.0f;
     // Native vendor controls are centred in the 4:3 portion of a wider picture.
     const float sx = std::min(1.0f, (4.0f/3.0f)/aspect);
-    const float cx = 256.0f + ((left ? 76.0f : 410.0f)-256.0f)*sx;
-    const float cy = left ? 239.5f : s_hud_position == "top_right" ? 48.0f : 407.0f;
-    // Enlarge only the default left panel, keeping clearance from the native controls.
-    const float hw = (left ? 61.0f : 58.0f)*sx, hh = left ? 20.5f : 19.0f;
+    const float cx = 256.0f + (kPanelCentreX-256.0f)*sx;
+    const float cy = kPanelCentreY;
+    // Match the tested left-side panel dimensions.
+    const float hw = kPanelHalfWidth*sx, hh = kPanelHalfHeight;
     const float cut = 8.0f;
     const auto outline = [&](float inset) {
         return panel_outline(cx, cy, hw-inset*sx, hh-inset,
@@ -231,7 +232,7 @@ void draw_vector_prompt(void*, const openrac_overlay* o) {
     panel_ring(o, outer, bevel, 0x609FBEFFu);
     panel_ring(o, bevel, dark, 0x061E2CFFu);
     panel_ring(o, dark, inner, 0x4C91B0FFu);
-    const float divider_hw = (left ? 45.0f : 42.0f)*sx;
+    const float divider_hw = 45.0f*sx;
     o->rect(o->context, cx-divider_hw, cy+1.0f, divider_hw*2.0f, 0.65f, 0x50849E8Cu);
 
 }
@@ -362,7 +363,6 @@ void load_rac2(openrac::Mod& mod) {
     s_touch_buy_visible = false;
     publish(buy_all_ammo::Hint::Hidden);
     s_show_hud = mod.setting<bool>("show_hud");
-    s_hud_position = mod.setting<std::string>("prompt_position");
     const bool pal = mod.version() == "pal";
     const bool us2 = mod.version() == "ntsc2";
     s_print = mod.required_function<Print>(pal ? "func_0027FB48" : us2 ? "func_0027FCB0" : "func_0027F640");
@@ -403,7 +403,7 @@ void load_rac2(openrac::Mod& mod) {
     });
 
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
-    mod.info("Vendor Buy All 0.2.2-dev.7: Square / Xbox X, vendor HUD and Android touch button");
+    mod.info("Vendor Buy All 0.2.2-dev.8: Square / Xbox X, vendor HUD and Android touch button");
 }
 } // namespace
 
@@ -414,4 +414,4 @@ void load(openrac::Mod& mod) {
     else throw openrac::Error("Vendor Buy All supports RAC1 and RAC2");
 }
 }
-OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.7", load)
+OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.8", load)
