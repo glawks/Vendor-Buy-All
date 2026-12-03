@@ -143,6 +143,25 @@ void draw_hud(openrac::Mod& mod) {
     if (!s_vector_prompt) {
         s_rect(screen_y(y - 5.0f), screen_y(y + 30.0f), box_left, box_right, 0x807CADBFu);
         s_rect(screen_y(y - 4.0f), screen_y(y + 29.0f), box_left + 1, box_right - 1, 0x7032240Bu);
+    } else {
+        // The host overlay's fill can composite over native vendor text even
+        // in UNDER_HUD. Use the same native packet path as the text instead.
+        // Fill slightly under the opaque vector border to hide integer steps.
+        // Each band is disjoint, so translucent colour is never accumulated.
+        const float native_y = panel_cy * (416.0f/448.0f);
+        const float hh = left ? 20.5f : 19.0f;
+        const int half_w = left ? 58 : 55;
+        const int top = screen_y(native_y - (hh - 2.5f) * (416.0f/448.0f));
+        const int bottom = screen_y(native_y + (hh - 2.5f) * (416.0f/448.0f));
+        const int corner_rows = std::max(1, screen_y(native_y + 6.0f*(416.0f/448.0f)) - screen_y(native_y));
+        constexpr std::uint64_t fill = 0x6D3B2A08u; // GS alpha 109/128, RGB 08 2A 3B.
+        const int cx = static_cast<int>(centre_x);
+        for (int row = 0; row < corner_rows; ++row) {
+            const int cut = (6*(corner_rows-row)+corner_rows-1)/corner_rows;
+            s_rect(top+row, top+row+1, cx-half_w+cut, cx+half_w-cut, fill);
+            s_rect(bottom-row-1, bottom-row, cx-half_w+cut, cx+half_w-cut, fill);
+        }
+        s_rect(top+corner_rows, bottom-corner_rows, cx-half_w, cx+half_w, fill);
     }
     // RAC2's Square glyph, not a literal controller name. OpenRAC replaces this font
     // cell with the current input's prompt, just as it does for the vendor's Exit icon.
@@ -185,18 +204,11 @@ void panel_ring(const openrac_overlay* o, const Octagon& outer,
     }
 }
 
-void panel_fill(const openrac_overlay* o, const Octagon& p, std::uint32_t rgba) {
-    // Three non-overlapping trapezoids/rectangles: no alpha accumulation at the centre.
-    panel_quad(o, p[0], p[1], p[7], p[2], rgba);
-    panel_quad(o, p[7], p[2], p[6], p[3], rgba);
-    panel_quad(o, p[6], p[3], p[5], p[4], rgba);
-}
-
 void draw_vector_prompt(void*, const openrac_overlay* o) {
-    // Draw only the frame beneath the game's native text. The top-layer
-    // callback deliberately does nothing to avoid covering or duplicating it.
+    // The top-layer overlay draws ONLY the opaque vector borders and divider.
+    // The translucent fill and text are rendered in native packet order.
     if (!s_show_hud || !s_panel_pixel || !openrac::overlay_has_images(o) ||
-        openrac::overlay_layer(o) != OPENRAC_OVERLAY_LAYER_UNDER_HUD ||
+        openrac::overlay_layer(o) != OPENRAC_OVERLAY_LAYER_TOP ||
         !o->rect) return;
     const auto bits = s_hud.load(std::memory_order_acquire);
     const auto hint = static_cast<buy_all_ammo::Hint>(bits & kHudKindMask);
@@ -219,7 +231,6 @@ void draw_vector_prompt(void*, const openrac_overlay* o) {
     panel_ring(o, outer, bevel, 0x609FBEFFu);
     panel_ring(o, bevel, dark, 0x061E2CFFu);
     panel_ring(o, dark, inner, 0x4C91B0FFu);
-    panel_fill(o, inner, 0x082A3BD9u); // Darker vendor-style blue, still 85% opacity.
     const float divider_hw = (left ? 45.0f : 42.0f)*sx;
     o->rect(o->context, cx-divider_hw, cy+1.0f, divider_hw*2.0f, 0.65f, 0x50849E8Cu);
 
@@ -366,20 +377,20 @@ void load_rac2(openrac::Mod& mod) {
         s_panel_pixel = mod.overlay_image_create(1, 1, white, false);
         if (s_panel_pixel > 0) {
             s_vector_prompt = mod.on_overlay_phases(draw_vector_prompt, nullptr,
-                OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_UNDER_HUD);
+                OPENRAC_OVERLAY_MENU | OPENRAC_OVERLAY_PLAYING);
             if (!s_vector_prompt) {
                 mod.overlay_image_destroy(s_panel_pixel);
                 s_panel_pixel = 0;
             }
         }
     }
-    // Always render text through the native vendor hook. Only the fallback
-    // draws its old rectangle, so the vector and legacy frames cannot coexist.
+    // Render native fill before native text, with vector borders only on top.
+    // If overlay initialization fails, use the original rectangular renderer.
     mod.hook<openrac::rac2::Vendor_DrawList>([&mod](auto original) {
         draw_hud(mod);
         original();
     });
-    mod.info(s_vector_prompt ? "RAC2 Buy All: under-HUD vector frame + native text"
+    mod.info(s_vector_prompt ? "RAC2 Buy All: native fill + native text + vector borders"
                              : "RAC2 Buy All: legacy native frame + text");
 
     mod.on_pad([](int port, std::uint8_t* report, int size) {
@@ -392,7 +403,7 @@ void load_rac2(openrac::Mod& mod) {
     });
 
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
-    mod.info("Vendor Buy All 0.2.2-dev.6: Square / Xbox X, vendor HUD and Android touch button");
+    mod.info("Vendor Buy All 0.2.2-dev.7: Square / Xbox X, vendor HUD and Android touch button");
 }
 } // namespace
 
@@ -403,4 +414,4 @@ void load(openrac::Mod& mod) {
     else throw openrac::Error("Vendor Buy All supports RAC1 and RAC2");
 }
 }
-OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.6", load)
+OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.7", load)

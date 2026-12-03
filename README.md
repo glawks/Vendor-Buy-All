@@ -1,6 +1,6 @@
 # Vendor Buy All
 
-**Development test build: 0.2.2-dev.6 — SDK 1.42.0 (not a stable release).** The public v0.2.1 release remains unchanged. [Latest development builds](https://github.com/glawks/Vendor-Buy-All/actions).
+**Development test build: 0.2.2-dev.7 — SDK 1.42.0 (not a stable release).** The public v0.2.1 release remains unchanged. [Latest development builds](https://github.com/glawks/Vendor-Buy-All/actions).
 
 Buy ammunition for all your owned weapons in one action at the Gadgetron vendor in **Ratchet & Clank (2002)** or the Megacorp vendor in **Ratchet & Clank 2: Going Commando**. No need to refill each weapon separately.
 
@@ -40,17 +40,19 @@ You can also [download `vendor-buy-all-0.2.1.zip`](https://github.com/glawks/Ven
 
 The panel shows the purchase cost, partial-refill quote, ammo-full status or insufficient bolts. After purchasing, it displays `AMMO BOUGHT FOR 200 BOLTS` (with the actual price) without a button icon. It disappears when you leave the vendor or enter a normal purchase dialog.
 
-**Going Commando (RAC2):** the vendor prompt now uses procedural bevelled geometry beneath the game's native vendor text and device-aware glyphs. Purchase logic is unchanged. The original native drawing path is retained if overlay initialization fails. **RAC2 vendor HUD position** offers three locations. **Show vendor ammo HUD** controls prompt visibility in both games.
+**Going Commando (RAC2):** the vendor prompt now uses procedural bevelled borders, native translucent fill and native vendor text with device-aware glyphs. Purchase logic is unchanged. The original native drawing path is retained if overlay initialization fails. **RAC2 vendor HUD position** offers three locations. **Show vendor ammo HUD** controls prompt visibility in both games.
 
 **Compatibility:** this test build requires OpenRAC mod API 1.42. The SDK release ZIP is checksum-pinned in `sdk.lock`.
 
 ### Downloading this test build
 
-Open [GitHub Actions](https://github.com/glawks/Vendor-Buy-All/actions), choose the latest successful `dev` workflow run, download **Artifacts → mod-release**, extract the outer Actions ZIP, and install the inner `vendor-buy-all-0.2.2-dev.6.zip` with OpenRAC.
+Open [GitHub Actions](https://github.com/glawks/Vendor-Buy-All/actions), choose the latest successful `dev` workflow run, download **Artifacts → mod-release**, extract the outer Actions ZIP, and install the inner `vendor-buy-all-0.2.2-dev.7.zip` with OpenRAC.
 
 **Do not install it beside the upstream `ammo-max` mod**, which already includes Buy All. Disable the upstream copy when testing this standalone build, to avoid duplicated input handlers.
 
-## Development release notes — 0.2.2-dev.6
+## Development release notes — 0.2.2-dev.7
+
+- Corrected the dev.6 layering issue: the translucent fill now draws in the native vendor hook before text, and only vector borders/divider are composited on top. Retained dev.6 styling and placement. Check in-game for native fill alignment.
 
 - Restored RAC2 native font and device-aware button glyphs using the vendor draw hook; the procedural frame is drawn under the native HUD, with a darker fill and thicker cyan bevel. Retained dev.5 panel dimensions and centre. Native text placement and under-HUD composition require in-game verification.
 
@@ -90,7 +92,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The `dev` branch pins the SDK 1.42.0 release ZIP and its SHA-256 in `sdk.lock`. Use `-DOPENRAC_SDK=/path/to/sdk` to build against a local SDK. The common purchase planner lives in `src/purchase_plan.hpp`; the RAC1/RAC2 adapters use SDK memory/functions and native sound callbacks. RAC1 uses `on_overlay_phases` to draw over the vendor menu; RAC2 uses the under-HUD overlay image-quad API for the frame and the original vendor draw hook for native text, with the original rectangle as an initialization fallback.
+The `dev` branch pins the SDK 1.42.0 release ZIP and its SHA-256 in `sdk.lock`. Use `-DOPENRAC_SDK=/path/to/sdk` to build against a local SDK. The common purchase planner lives in `src/purchase_plan.hpp`; the RAC1/RAC2 adapters use SDK memory/functions and native sound callbacks. RAC1 uses `on_overlay_phases` to draw over the vendor menu; RAC2 uses the overlay image-quad API for borders and the original vendor draw hook for the fill and native text, with the original rectangle as an initialization fallback.
 
 ## Licence
 
