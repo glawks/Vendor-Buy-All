@@ -208,8 +208,9 @@ void draw_vector_prompt(void*, const openrac_overlay* o) {
     // Native vendor controls are centred in the 4:3 portion of a wider picture.
     const float sx = std::min(1.0f, (4.0f/3.0f)/aspect);
     const float cx = 256.0f + ((left ? 76.0f : 410.0f)-256.0f)*sx;
-    const float cy = left ? 245.0f : s_hud_position == "top_right" ? 48.0f : 407.0f;
-    const float hw = 58.0f*sx, hh = 19.0f;
+    const float cy = left ? 239.5f : s_hud_position == "top_right" ? 48.0f : 407.0f;
+    // Enlarge only the default left panel, keeping clearance from the native controls.
+    const float hw = (left ? 61.0f : 58.0f)*sx, hh = left ? 20.5f : 19.0f;
     const float cut = 8.0f;
     const auto outline = [&](float inset) {
         return panel_outline(cx, cy, hw-inset*sx, hh-inset,
@@ -221,9 +222,10 @@ void draw_vector_prompt(void*, const openrac_overlay* o) {
     panel_ring(o, bevel, dark, 0x061E2CFFu);
     panel_ring(o, dark, inner, 0x4C91B0FFu);
     panel_fill(o, inner, 0x123B50D9u); // 85% opacity, as in the prototype.
-    o->rect(o->context, cx-42.0f*sx, cy+1.0f, 84.0f*sx, 0.65f, 0x50849E8Cu);
+    const float divider_hw = (left ? 45.0f : 42.0f)*sx;
+    o->rect(o->context, cx-divider_hw, cy+1.0f, divider_hw*2.0f, 0.65f, 0x50849E8Cu);
     const auto line = [&](const char* str, float y, float height, std::uint32_t color) {
-        const float max_width = 99.0f*sx;
+        const float max_width = (left ? 105.0f : 99.0f)*sx;
         float w = o->text_width(o->context, height, str);
         if (w > max_width) {
             height *= max_width/w;
@@ -401,7 +403,7 @@ void load_rac2(openrac::Mod& mod) {
     });
 
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
-    mod.info("Vendor Buy All 0.2.2-dev.4: Square / Xbox X, vendor HUD and Android touch button");
+    mod.info("Vendor Buy All 0.2.2-dev.5: Square / Xbox X, vendor HUD and Android touch button");
 }
 } // namespace
 
@@ -412,4 +414,4 @@ void load(openrac::Mod& mod) {
     else throw openrac::Error("Vendor Buy All supports RAC1 and RAC2");
 }
 }
-OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.4", load)
+OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.5", load)
