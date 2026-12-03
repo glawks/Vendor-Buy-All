@@ -175,6 +175,6 @@ void load_rac1(openrac::Mod& mod) {
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
     if (!mod.on_overlay_phases(draw_prompt, nullptr, OPENRAC_OVERLAY_MENU))
         throw openrac::Error("OpenRAC refused RAC1's vendor menu overlay");
-    mod.info(std::string("Vendor Buy All 0.2.2-dev.3: RAC1 SDK 1.31 native panel; HUD ")
+    mod.info(std::string("Vendor Buy All 0.2.2: RAC1 menu overlay; HUD ")
              + (s_show ? "enabled" : "disabled"));
 }

@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [main, dev]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +12,7 @@ permissions:
 
 concurrency:
   group: vendor-buy-all-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   preflight:
@@ -110,6 +111,7 @@ jobs:
           with zipfile.ZipFile(archive) as z:
               names = set(z.namelist())
               assert 'openrac-mod.json' in names, names
+              assert 'touch.json' in names, names
               assert 'LICENSE' in names and 'README.md' in names, "Release needs license and installation guide"
               assert any(n.startswith(f'lib/{platform}/') and 'vendor_buy_all' in n for n in names), names
           PY
@@ -153,6 +155,7 @@ jobs:
               names = set(z.namelist())
               assert 'LICENSE' in names and 'README.md' in names
               assert 'openrac-mod.json' in names
+              assert 'touch.json' in names
               assert len([n for n in names if n.startswith('lib/') and n.endswith(('.dll', '.so', '.dylib'))]) >= 6, names
           PY
           (cd dist && sha256sum *.zip > SHA256SUMS && sha256sum --check SHA256SUMS)
@@ -165,17 +168,58 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  release:
-    name: Publish stable version from main
+  prepare-release:
+    name: Dispatch matching tag release
     needs: merge
-    # Every dev push/test creates downloads under Actions; only a main push may publish.
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    concurrency:
-      group: vendor-buy-all-releases
-      cancel-in-progress: false
     permissions:
       contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create matching tag and dispatch tag workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a stable version; skipping publication"
+            exit 0
+          fi
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it unchanged"
+            exit 0
+          fi
+          if existing=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>"$RUNNER_TEMP/tag-lookup-error"); then
+            if [[ "$existing" != "$GITHUB_SHA" ]]; then
+              echo "::error::$TAG already points to another commit"
+              exit 1
+            fi
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/tag-lookup-error"; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --silent
+          else
+            cat "$RUNNER_TEMP/tag-lookup-error" >&2
+            exit 1
+          fi
+          # GITHUB_TOKEN tag pushes do not trigger push workflows.
+          gh workflow run build.yml --ref "$TAG" --repo "$GH_REPO"
+
+  release:
+    name: Attest and publish verified GitHub release
+    needs: merge
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -184,30 +228,30 @@ jobs:
         with:
           name: mod-release
           path: dist
-      - name: Publish only a new stable manifest version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Verify matching stable tag and release archives
         run: |
           set -euo pipefail
-          VERSION=$(python -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
-          # Development versions build and upload test artifacts, never public releases.
-          if [[ "$VERSION" == *-* ]]; then
-            echo "Development version $VERSION: no stable release will be created."
-            exit 0
-          fi
-          TAG="v$VERSION"
+          VERSION=$(python3 -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "v$VERSION" ]]
           for PLATFORM in windows-x86_64 linux-x86_64 linux-aarch64 macos-arm64 macos-x86_64 android-arm64; do
             test -s "dist/vendor-buy-all-$VERSION-$PLATFORM.zip"
           done
           test -s "dist/vendor-buy-all-$VERSION.zip"
           test -s dist/SHA256SUMS
           (cd dist && sha256sum --check SHA256SUMS)
+      - name: Attest final release ZIPs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: 'dist/*.zip'
+      - name: Publish stable release without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists: keeping its tag and assets unchanged."
+            echo "Release $TAG already exists; leaving it unchanged"
             exit 0
           fi
-          gh release create "$TAG" --target "$GITHUB_SHA" \
-            --title "Vendor Buy All $TAG" --generate-notes --latest \
-            dist/vendor-buy-all-"$VERSION"-*.zip \
-            dist/vendor-buy-all-"$VERSION".zip dist/SHA256SUMS
+          gh release create "$TAG" --verify-tag --title "Vendor Buy All $TAG" --generate-notes --latest dist/*.zip dist/SHA256SUMS

@@ -84,8 +84,8 @@ void publish(buy_all_ammo::Hint hint, int cost = 0) {
     s_hud.store(bits, std::memory_order_release);
 }
 
-// Draw through the vendor's game-thread draw hook. The host overlay is camera-gated,
-// and a menu frame can have no world camera. All text uses guest stack storage.
+// Draw the native fill and text on the game thread; vector borders are drawn
+// by the host overlay. All native text uses guest stack storage.
 void draw_hud(openrac::Mod& mod) {
     const auto bits = s_hud.load(std::memory_order_acquire);
     const auto hint = static_cast<buy_all_ammo::Hint>(bits & kHudKindMask);
@@ -403,7 +403,7 @@ void load_rac2(openrac::Mod& mod) {
     });
 
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
-    mod.info("Vendor Buy All 0.2.2-dev.8: Square / Xbox X, vendor HUD and Android touch button");
+    mod.info("Vendor Buy All 0.2.2: Square / Xbox X, vendor HUD and Android touch button");
 }
 } // namespace
 
@@ -414,4 +414,4 @@ void load(openrac::Mod& mod) {
     else throw openrac::Error("Vendor Buy All supports RAC1 and RAC2");
 }
 }
-OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2-dev.8", load)
+OPENRAC_MOD_CPP("vendor-buy-all", "0.2.2", load)

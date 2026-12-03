@@ -22,6 +22,9 @@ assert [setting["key"] for setting in manifest["settings"]] == ["show_hud"]
 assert manifest["settings"][0]["type"] == "bool"
 assert manifest["settings"][0]["default"] is True
 assert "prompt_position" not in source
+rac1_source = (root / "src/rac1.cpp").read_text(encoding="utf-8")
+assert f'Vendor Buy All {manifest["version"]}:' in source
+assert f'Vendor Buy All {manifest["version"]}:' in rac1_source
 assert manifest["license"] == "MIT"
 assert (root / "LICENSE").is_file(), "Ship the declared MIT license with all releases"
 print(f'Preflight passed: {manifest["id"]} {manifest["version"]}')
