@@ -19,7 +19,7 @@ Buy ammunition for all your owned weapons in one action at the Gadgetron vendor 
 | Ratchet & Clank | PAL, NTSC-U |
 | Ratchet & Clank 2: Going Commando | NTSC-U v1.01, PAL, NTSC-U v2.00 |
 
-The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. Requires OpenRAC with **mod API 1.20 or later**.
+The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. Version 0.2.2 requires **OpenRAC mod API 1.42 or later**.
 
 ## Installation
 
@@ -30,25 +30,29 @@ The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Int
 
 3. Enable **Vendor Buy All** and start your supported game. Mod settings take effect on the next game start.
 
-You can also [download `vendor-buy-all-0.2.1.zip`](https://github.com/glawks/Vendor-Buy-All/releases/tag/v0.2.1), the combined release archive, and install it manually through the launcher. Individual platform ZIPs and `SHA256SUMS` are also available. The SDK-validated release packages include this README and the MIT licence.
+You can also [download the combined ZIP from GitHub Releases](https://github.com/glawks/Vendor-Buy-All/releases/latest), the combined release archive, and install it manually through the launcher. Individual platform ZIPs and `SHA256SUMS` are also available. The SDK-validated release packages include this README and the MIT licence.
 
 ## HUD and controls
 
-**Ratchet & Clank (RAC1):** a compact, single-line Buy All prompt sits between the Buy and Exit monitors, above the weapon carousel. For example, `X Buy All - 150 bolts`. The current quote and status update automatically; a dark text outline keeps the label legible.
+**Ratchet & Clank (RAC1):** the Buy All prompt now uses OpenRAC's menu-overlay API, drawing a dark translucent panel with a compact live quote between the Buy and Exit monitors, above the weapon carousel. The `OPENRAC_UI_SQUARE` token displays the **native Square icon on PlayStation**, **X on Xbox**, or **the currently bound keyboard key**, automatically, without a manual controller-label setting.
 
-- Recent **keyboard input** switches the label to `F` (the default keyboard Square binding). **Controller button activity** restores the controller label.
-- The default controller label is **X**. PlayStation users can select **Square** in the mod's **RAC1 controller button label** setting.
-- The mod does not identify the make of a controller automatically. With a custom keyboard layout, the text `F` may differ from your Square binding; pressing your mapped Square button still triggers the purchase.
+The panel shows the purchase cost, partial-refill quote, ammo-full status or insufficient bolts. After purchasing, it displays `AMMO BOUGHT FOR 200 BOLTS` (with the actual price) without a button icon. It disappears when you leave the vendor or enter a normal purchase dialog.
 
-**Going Commando (RAC2):** a separate framed prompt appears near the Buy control, with the game's native button icons. **RAC2 vendor HUD position** can move it below the vendor controls, bottom-right or top-right.
+**Going Commando (RAC2):** the vendor prompt now uses procedural bevelled borders, native translucent fill and native vendor text with device-aware glyphs. Purchase logic is unchanged. The original native drawing path is retained if overlay initialization fails. The RAC2 panel is fixed below the native Buy control. **Show vendor ammo HUD** controls prompt visibility in both games; Buy All remains functional when the prompt is hidden.
 
-The **Show vendor ammo HUD** setting controls prompt visibility for both games; Buy All remains functional when the prompt is hidden.
+**Do not install it beside the upstream `ammo-max` mod**, which already includes Buy All. Disable the upstream copy when using this standalone mod to avoid duplicated purchases and HUD prompts.
 
-### Current HUD limitations
+## Release notes — 0.2.2
 
-RAC1's SDK 1.20 independent HUD-text API does not render the game's special button glyphs, so it uses **F**, **X** or **Square** as text instead of a graphical icon. The SDK's rectangle overlay is unavailable in vendor menus, so RAC1 uses a soft dark text outline rather than a filled background panel. These are UI limitations, not purchase-function limitations.
+- RAC1: menu overlay with a translucent panel, device-aware button token, live quote and purchase confirmation.
+- RAC2: native-style bevelled vector borders, dark translucent native fill, original game font and device-aware button glyphs, and colour-coded purchase feedback. Fixed placement below the native Buy control.
+- One shared HUD visibility setting, enabled by default; ammo purchasing remains available when hidden.
+- Removed obsolete manual controller labels and RAC2 placement options.
+- Updated to checksum-pinned SDK 1.42.0.
+- Retained existing purchase logic, native sounds, supported discs and Android touch controls.
+- Six-platform CI packaging with checksum and release provenance validation.
 
-## Release notes — 0.2.1
+## Stable release notes — 0.2.1
 
 - First combined release line for RAC1 and RAC2 (`0.2.0` introduced RAC1 support).
 - Updated release documentation and added the complete **MIT licence** to the packaged archives.
@@ -59,11 +63,11 @@ RAC1's SDK 1.20 independent HUD-text API does not render the game's special butt
 
 All six platform builds are checked by GitHub Actions. Automated tests cover the purchase planner, PAL/NTSC RAC1 adapters, one purchase per press, prices and partial purchases, vendor/dialog exclusions, success/rejection sound IDs, HUD cleanup and keyboard/controller text changes.
 
-The main RAC1 and RAC2 purchase paths and vendor sounds were tested in-game during development. The latest compact RAC1 HUD text/outline and the PDA pricing path have automated coverage but have **not yet had a final in-game visual/behaviour confirmation**. OpenRAC Mods maintainers may request additional testing.
+The main RAC1 and RAC2 purchase paths and vendor sounds were tested in-game during development. The redesigned RAC2 panel has been visually tested by the maintainer. The RAC1 overlay and PDA pricing path have automated coverage; not every disc, controller and platform combination has been gameplay-tested.
 
 ## Development
 
-The `main` branch is the released version. The `dev` branch is for test builds; its successful Actions runs provide downloadable artifacts without publishing stable GitHub releases.
+The `main` branch is the stable release branch. The `dev` branch provides test artifacts under GitHub Actions and does not publish releases. A successful main build with a new stable version creates a matching tag and dispatches a tag-ref workflow that builds, attests and publishes the release.
 
 To build locally, install Python 3, CMake 3.20+, Ninja and a C++17 compiler:
 
@@ -74,7 +78,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-SDK 1.20 is pinned by version and SHA-256 in `sdk.lock`. Use `-DOPENRAC_SDK=/path/to/sdk` to build against a local SDK. The common purchase planner lives in `src/purchase_plan.hpp`; the RAC1/RAC2 adapters use SDK memory/functions and native sound callbacks. RAC1 presents its HUD through `hud_text_set`; RAC2 uses the vendor draw hook.
+The project pins the SDK 1.42.0 release ZIP and its SHA-256 in `sdk.lock`. Use `-DOPENRAC_SDK=/path/to/sdk` to build against a local SDK. The common purchase planner lives in `src/purchase_plan.hpp`; the RAC1/RAC2 adapters use SDK memory/functions and native sound callbacks. RAC1 uses `on_overlay_phases` to draw over the vendor menu; RAC2 uses the overlay image-quad API for borders and the original vendor draw hook for the fill and native text, with the original rectangle as an initialization fallback.
 
 ## Licence
 
