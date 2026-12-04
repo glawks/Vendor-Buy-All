@@ -77,6 +77,15 @@ bool s_show_hud = true;
 bool s_touch_buy_visible = false;
 int s_notice_ticks = 0;
 int s_notice_cost = 0;
+std::string s_diag_last;
+bool s_diag_hook_seen = false;
+bool s_diag_draw_seen = false;
+
+void diag(openrac::Mod& mod, const std::string& message) {
+    if (message == s_diag_last) return;
+    s_diag_last = message;
+    mod.info("[VBA-DIAG] " + message);
+}
 
 void publish(buy_all_ammo::Hint hint, int cost = 0) {
     const auto bits = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cost)) << kHudCostShift) |
@@ -119,6 +128,12 @@ void draw_hud(openrac::Mod& mod) {
     const float offset_y = pal ? 4.0f : 0.0f;
     const auto glyphs = mod.relocate(pal ? 0x00263C70u :
                                     mod.version() == "ntsc2" ? 0x00263EB0u : 0x00263EF0u);
+    if (!s_diag_draw_seen) {
+        s_diag_draw_seen = true;
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "[VBA-DIAG] native draw: glyphs=%08X hint=%u vector=%d", static_cast<unsigned>(glyphs), static_cast<unsigned>(hint), int(s_vector_prompt));
+        mod.info(msg);
+    }
     if (!glyphs) return;
     openrac::StackFrame frame(mod, 192);
     const auto line = [&](const char* text, float at_y, float scale, std::uint32_t color) {
@@ -246,38 +261,56 @@ void touch_buy_button(openrac::Mod& mod, bool visible) {
 }
 
 // Read only the vendor's own ammo entries. Return zero outside its main list, including dialogs.
-int candidates_at_vendor(const openrac::Mod& mod,
+int candidates_at_vendor(openrac::Mod& mod,
                          const Disc& disc,
                          std::array<buy_all_ammo::Candidate, buy_all_ammo::kItems>& out,
                          openrac::gaddr& ammo_addr) {
     const auto& memory = mod.memory();
     const auto mode = mod.relocate(disc.game_state);
-    if (!mode || memory.read<std::int32_t>(mode) != 5) return 0;
+    const int state = mode ? memory.read<std::int32_t>(mode) : -1;
+    if (state != 5) {
+        diag(mod, "outside vendor: state=" + std::to_string(state));
+        s_diag_hook_seen = false;
+        s_diag_draw_seen = false;
+        return 0;
+    }
 
     const auto vendor = mod.relocate(disc.vendor);
-    if (!vendor || memory.read<std::int32_t>(vendor + kVendorDialogState) != 0) return 0;
-    const int count = memory.read<std::int32_t>(vendor + kVendorCount);
-    const int cursor = memory.read<std::int32_t>(vendor + kVendorCursor);
-    if (count < 1 || count > kVendorMaxEntries || cursor < 0 || cursor >= count) return 0;
+    const int dialog = vendor ? memory.read<std::int32_t>(vendor + kVendorDialogState) : -1;
+    const int count = vendor ? memory.read<std::int32_t>(vendor + kVendorCount) : -1;
+    const int cursor = vendor ? memory.read<std::int32_t>(vendor + kVendorCursor) : -1;
+    char details[160];
+    std::snprintf(details, sizeof details, "state=%d mode=%08X vendor=%08X dialog=%d entries=%d cursor=%d", state, static_cast<unsigned>(mode), static_cast<unsigned>(vendor), dialog, count, cursor);
+    if (!vendor || dialog != 0 || count < 1 || count > kVendorMaxEntries || cursor < 0 || cursor >= count) {
+        diag(mod, std::string(details) + " rejected vendor");
+        return 0;
+    }
 
     const auto owned = mod.relocate(disc.owned);
     const auto slots = mod.relocate(disc.slot);
     const auto weapon_table = mod.relocate(disc.table);
     ammo_addr = mod.relocate(disc.ammo);
-    if (!owned || !slots || !weapon_table || !ammo_addr) return 0;
+    if (!owned || !slots || !weapon_table || !ammo_addr) {
+        diag(mod, std::string(details) + " unresolved ammo tables");
+        return 0;
+    }
 
     int out_count = 0;
+    int ammo_rows = 0, owned_rows = 0, valid_slots = 0;
     std::array<bool, buy_all_ammo::kItems> seen{};
     for (int row = 0; row < count && out_count < buy_all_ammo::kItems; ++row) {
         const auto entry = vendor + kVendorEntries + static_cast<std::uint32_t>(row) * kVendorEntrySize;
         const int item = memory.read<std::int32_t>(entry);
         const int kind = memory.read<std::int32_t>(entry + 4u);
         if (kind != 1 || item < 0 || item >= buy_all_ammo::kItems) continue;
+        ++ammo_rows;
         const auto index = static_cast<std::size_t>(item);
         if (seen[index]) continue;
         if (!memory.read<std::uint8_t>(owned + static_cast<std::uint32_t>(item))) continue;
+        ++owned_rows;
         const int slot = memory.read<std::uint8_t>(slots + static_cast<std::uint32_t>(item));
         if (slot < 0 || slot >= kMaxRows) continue;
+        ++valid_slots;
         const auto record = weapon_table + static_cast<std::uint32_t>(slot) * kRowSize;
         const int unit_price = memory.read<std::uint16_t>(record + kRowUnitPrice);
         const int capacity = memory.read<std::uint16_t>(record + kRowCapacity);
@@ -285,6 +318,9 @@ int candidates_at_vendor(const openrac::Mod& mod,
         seen[index] = true;
         out[static_cast<std::size_t>(out_count++)] = {item, current, capacity, unit_price};
     }
+    diag(mod, std::string(details) + " ammo_rows=" + std::to_string(ammo_rows) +
+        " owned_rows=" + std::to_string(owned_rows) + " valid_slots=" + std::to_string(valid_slots) +
+        " candidates=" + std::to_string(out_count));
     return out_count;
 }
 
@@ -319,6 +355,7 @@ void tick(openrac::Mod& mod, const Disc& disc) {
     std::array<buy_all_ammo::Candidate, buy_all_ammo::kItems> candidates{};
     openrac::gaddr ammo_addr = 0;
     const int count = candidates_at_vendor(mod, disc, candidates, ammo_addr);
+    if (square) mod.info("[VBA-DIAG] Square pressed; candidates=" + std::to_string(count));
     if (count <= 0) {
         s_notice_ticks = 0;
         publish(buy_all_ammo::Hint::Hidden);
@@ -356,6 +393,10 @@ void load_rac2(openrac::Mod& mod) {
     }
     if (!disc) throw openrac::Error("Unknown RAC2 disc version");
 
+    s_diag_last.clear();
+    s_diag_hook_seen = false;
+    s_diag_draw_seen = false;
+    mod.info(std::string("[VBA-DIAG] disc=") + disc->version);
     s_square_was_down = false;
     s_square_just_pressed = false;
     s_notice_ticks = 0;
@@ -387,6 +428,10 @@ void load_rac2(openrac::Mod& mod) {
     // Render native fill before native text, with vector borders only on top.
     // If overlay initialization fails, use the original rectangular renderer.
     mod.hook<openrac::rac2::Vendor_DrawList>([&mod](auto original) {
+        if (!s_diag_hook_seen) {
+            s_diag_hook_seen = true;
+            mod.info("[VBA-DIAG] Vendor_DrawList hook executed");
+        }
         draw_hud(mod);
         original();
     });
