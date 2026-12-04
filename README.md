@@ -17,7 +17,7 @@ Buy ammunition for all your owned weapons in one action at the Gadgetron vendor 
 | Game | Supported disc versions |
 | --- | --- |
 | Ratchet & Clank | PAL, NTSC-U |
-| Ratchet & Clank 2: Going Commando | NTSC-U v1.01, PAL, NTSC-U v2.00 |
+| Ratchet & Clank 2: Going Commando | NTSC-U v1.01, PAL |
 
 The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. Version 0.2.2 requires **OpenRAC mod API 1.42 or later**.
 
