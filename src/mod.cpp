@@ -117,15 +117,13 @@ void draw_hud(openrac::Mod& mod) {
     // Fixed, tested position below the native Buy control.
     const float centre_x = kPanelCentreX;
     const float panel_cy = kPanelCentreY;
-    // The native NTSC vendor uses its centred 416-line visible picture; the host
-    // overlay normalises the displayed picture to 448 units. PAL keeps the
-    // existing vendor's vertical scale and offset below.
-    const float y = s_vector_prompt ? (panel_cy - 13.0f) * (416.0f/448.0f)
-        : 215.0f;
-    // PAL's vendor stretches its vertical coordinates by 1.2 and offsets them by four.
     const bool pal = mod.version() == "pal";
-    const float scale_y = pal ? 1.2f : 1.0f;
-    const float offset_y = pal ? 4.0f : 0.0f;
+    // The vector border is positioned in host overlay coordinates. Convert
+    // to the visible native raster without the stock PAL menu's layout scale.
+    const float native_per_overlay_y = pal ? 1.0f : 416.0f / 448.0f;
+    const float y = s_vector_prompt ? (panel_cy - 13.0f) * native_per_overlay_y : 215.0f;
+    const float scale_y = pal && !s_vector_prompt ? 1.2f : 1.0f;
+    const float offset_y = pal && !s_vector_prompt ? 4.0f : 0.0f;
     const auto glyphs = mod.relocate(pal ? 0x00263C70u :
                                     mod.version() == "ntsc2" ? 0x00263EB0u : 0x00263EF0u);
     if (!s_diag_draw_seen) {
@@ -165,12 +163,12 @@ void draw_hud(openrac::Mod& mod) {
         // in UNDER_HUD. Use the same native packet path as the text instead.
         // Fill slightly under the opaque vector border to hide integer steps.
         // Each band is disjoint, so translucent colour is never accumulated.
-        const float native_y = panel_cy * (416.0f/448.0f);
+        const float native_y = panel_cy * native_per_overlay_y;
         const float hh = kPanelHalfHeight;
         const int half_w = 58;
-        const int top = screen_y(native_y - (hh - 2.5f) * (416.0f/448.0f));
-        const int bottom = screen_y(native_y + (hh - 2.5f) * (416.0f/448.0f));
-        const int corner_rows = std::max(1, screen_y(native_y + 6.0f*(416.0f/448.0f)) - screen_y(native_y));
+        const int top = screen_y(native_y - (hh - 2.5f) * native_per_overlay_y);
+        const int bottom = screen_y(native_y + (hh - 2.5f) * native_per_overlay_y);
+        const int corner_rows = std::max(1, screen_y(native_y + 6.0f*native_per_overlay_y) - screen_y(native_y));
         constexpr std::uint64_t fill = 0x6D3B2A08u; // GS alpha 109/128, RGB 08 2A 3B.
         const int cx = static_cast<int>(centre_x);
         for (int row = 0; row < corner_rows; ++row) {
