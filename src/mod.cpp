@@ -32,7 +32,7 @@ struct Disc {
 
 constexpr Disc kDiscs[] = {
     {"ntsc",  0x001A8BB0u, 0x0021F240u, 0x00239BA0u, 0x00139568u, 0x00139688u, 0x001A7AF8u},
-    {"pal",   0x001A8C60u, 0x0021F1C0u, 0x00239BA0u, 0x001395E8u, 0x00139708u, 0x001A7B80u},
+    {"pal",   0x001A8C60u, 0x0021F240u, 0x00239BA0u, 0x001395E8u, 0x00139708u, 0x001A7B80u},
     {"ntsc2", 0x001A8BB0u, 0x0021F1C0u, 0x00239B20u, 0x00139568u, 0x00139688u, 0x001A7B00u},
 };
 
@@ -325,7 +325,7 @@ int candidates_at_vendor(openrac::Mod& mod,
 }
 
 void vendor_sound(openrac::Mod& mod, int sound) {
-    const auto vendor = mod.relocate(mod.version() == "ntsc" ? 0x0021F240u : 0x0021F1C0u);
+    const auto vendor = mod.relocate(mod.version() == "ntsc2" ? 0x0021F1C0u : 0x0021F240u);
     const auto owner = vendor ? mod.memory().read<openrac::gaddr>(vendor + 0x28u) : 0;
     if (owner) s_sound(sound, 17, owner);
 }
