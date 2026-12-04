@@ -19,7 +19,7 @@ Buy ammunition for all your owned weapons in one action at the Gadgetron vendor 
 | Ratchet & Clank | PAL, NTSC-U |
 | Ratchet & Clank 2: Going Commando | NTSC-U v1.01, PAL |
 
-The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. Version 0.2.2 requires **OpenRAC mod API 1.42 or later**.
+The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. Version 0.2.3 requires **OpenRAC mod API 1.42 or later**.
 
 ## Installation
 
@@ -41,6 +41,11 @@ The panel shows the purchase cost, partial-refill quote, ammo-full status or ins
 **Going Commando (RAC2):** the vendor prompt now uses procedural bevelled borders, native translucent fill and native vendor text with device-aware glyphs. Purchase logic is unchanged. The original native drawing path is retained if overlay initialization fails. The RAC2 panel is fixed below the native Buy control. **Show vendor ammo HUD** controls prompt visibility in both games; Buy All remains functional when the prompt is hidden.
 
 **Do not install it beside the upstream `ammo-max` mod**, which already includes Buy All. Disable the upstream copy when using this standalone mod to avoid duplicated purchases and HUD prompts.
+
+## Release notes — 0.2.3
+
+- Fixed RAC2 PAL vendor detection, purchase sounds, and Buy All panel alignment.
+- Temporarily removed RAC2 NTSC-U v2.00 support while the vendor draw hook is investigated.
 
 ## Release notes — 0.2.2
 
