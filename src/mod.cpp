@@ -368,7 +368,7 @@ void load_rac2(openrac::Mod& mod) {
     s_print = mod.required_function<Print>(pal ? "func_0027FB48" : us2 ? "func_0027FCB0" : "func_0027F640");
     s_texture = mod.required_function<Texture>(pal ? "func_0027CD60" : us2 ? "func_0027CED8" : "func_0027C878");
     s_scissor = mod.required_function<Scissor>(pal ? "func_002FD678" : us2 ? "func_002FD4B0" : "func_002FC620");
-    s_sound = mod.required_function<Sound>("func_002E5CF8");
+    s_sound = mod.required_function<Sound>(pal ? "func_002E6AC8" : us2 ? "func_002E6B30" : "func_002E5CF8");
     s_rect = mod.required_function<Rect>(pal ? "func_0027E338" : us2 ? "func_0027E4D0" : "func_0027DE50");
     s_vector_prompt = false;
     s_panel_pixel = 0;
