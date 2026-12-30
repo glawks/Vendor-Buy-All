@@ -33,6 +33,7 @@ struct Disc {
 constexpr Disc kDiscs[] = {
     {"ntsc",  0x001A8BB0u, 0x0021F240u, 0x00239BA0u, 0x00139568u, 0x00139688u, 0x001A7AF8u},
     {"pal",   0x001A8C60u, 0x0021F240u, 0x00239BA0u, 0x001395E8u, 0x00139708u, 0x001A7B80u},
+    {"ntsc2", 0x001A8BB0u, 0x0021F1C0u, 0x00239B20u, 0x00139568u, 0x00139688u, 0x001A7B00u},
 };
 
 constexpr std::uint32_t kVendorCursor = 0x80u;
@@ -114,7 +115,8 @@ void draw_hud(openrac::Mod& mod) {
     const float y = s_vector_prompt ? (panel_cy - 13.0f) * native_per_overlay_y : 215.0f;
     const float scale_y = pal && !s_vector_prompt ? 1.2f : 1.0f;
     const float offset_y = pal && !s_vector_prompt ? 4.0f : 0.0f;
-    const auto glyphs = mod.relocate(pal ? 0x00263C70u : 0x00263EF0u);
+    const auto glyphs = mod.relocate(pal ? 0x00263C70u :
+                                    mod.version() == "ntsc2" ? 0x00263EB0u : 0x00263EF0u);
     if (!glyphs) return;
     openrac::StackFrame frame(mod, 192);
     const auto line = [&](const char* text, float at_y, float scale, std::uint32_t color) {
@@ -285,7 +287,7 @@ int candidates_at_vendor(const openrac::Mod& mod,
 }
 
 void vendor_sound(openrac::Mod& mod, int sound) {
-    const auto vendor = mod.relocate(0x0021F240u);
+    const auto vendor = mod.relocate(mod.version() == "ntsc2" ? 0x0021F1C0u : 0x0021F240u);
     const auto owner = vendor ? mod.memory().read<openrac::gaddr>(vendor + 0x28u) : 0;
     if (owner) s_sound(sound, 17, owner);
 }
@@ -360,11 +362,12 @@ void load_rac2(openrac::Mod& mod) {
     publish(buy_all_ammo::Hint::Hidden);
     s_show_hud = mod.setting<bool>("show_hud");
     const bool pal = mod.version() == "pal";
-    s_print = mod.required_function<Print>(pal ? "func_0027FB48" : "func_0027F640");
-    s_texture = mod.required_function<Texture>(pal ? "func_0027CD60" : "func_0027C878");
-    s_scissor = mod.required_function<Scissor>(pal ? "func_002FD678" : "func_002FC620");
-    s_sound = mod.required_function<Sound>(pal ? "func_002E6AC8" : "func_002E5CF8");
-    s_rect = mod.required_function<Rect>(pal ? "func_0027E338" : "func_0027DE50");
+    const bool us2 = mod.version() == "ntsc2";
+    s_print = mod.required_function<Print>(pal ? "func_0027FB48" : us2 ? "func_0027FCB0" : "func_0027F640");
+    s_texture = mod.required_function<Texture>(pal ? "func_0027CD60" : us2 ? "func_0027CED8" : "func_0027C878");
+    s_scissor = mod.required_function<Scissor>(pal ? "func_002FD678" : us2 ? "func_002FD4B0" : "func_002FC620");
+    s_sound = mod.required_function<Sound>(pal ? "func_002E6AC8" : us2 ? "func_002E6B30" : "func_002E5CF8");
+    s_rect = mod.required_function<Rect>(pal ? "func_0027E338" : us2 ? "func_0027E4D0" : "func_0027DE50");
     s_vector_prompt = false;
     s_panel_pixel = 0;
     if (s_show_hud && mod.has_overlay_images() && mod.has_overlay_phases()) {

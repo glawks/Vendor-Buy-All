@@ -14,7 +14,8 @@
     ],
     "rac2": [
       "ntsc",
-      "pal"
+      "pal",
+      "ntsc2"
     ]
   },
   "hooks": [
