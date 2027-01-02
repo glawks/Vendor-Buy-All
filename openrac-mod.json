@@ -2,7 +2,7 @@
   "format": 2,
   "id": "vendor-buy-all",
   "name": "Vendor Buy All",
-  "version": "0.2.4",
+  "version": "0.3.0-dev.1",
   "author": "glawks",
   "description": "Buy all ammunition for owned weapons at the Gadgetron or Megacorp vendor, with normal prices, device-aware prompts and purchase feedback.",
   "license": "MIT",
@@ -19,15 +19,42 @@
     ]
   },
   "hooks": [
-    "rac2.vendor.draw_list"
+    "rac1.text.msg_string",
+    "rac1.vendor.build_item_list",
+    "rac1.vendor.draw_details",
+    "rac1.vendor.icon_strip.draw",
+    "rac1.vendor.menu_update",
+    "rac1.vendor.open_menu",
+    "rac2.text.by_id",
+    "rac2.vendor.build_list",
+    "rac2.vendor.draw_list",
+    "rac2.vendor.preview",
+    "rac2.vendor.price"
   ],
   "settings": [
+    {
+      "key": "style",
+      "name": "Buy All style",
+      "type": "choice",
+      "default": "item",
+      "choices": [
+        {
+          "value": "item",
+          "name": "Vendor item (like Up Your Arsenal)"
+        },
+        {
+          "value": "button",
+          "name": "Square / X button prompt"
+        }
+      ],
+      "description": "Vendor item: the vendor opens on an All Ammo item, and the normal buy button refills every weapon. Button prompt: press Square / X anywhere in the vendor's list."
+    },
     {
       "key": "show_hud",
       "name": "Show vendor ammo HUD",
       "type": "bool",
       "default": true,
-      "description": "Show the Buy All prompt and live ammo quote in RAC1 and RAC2. Turning this off hides the HUD without disabling ammo purchases."
+      "description": "Show the Buy All prompt and live ammo quote when the style is the button prompt. Turning this off hides the HUD without disabling ammo purchases."
     }
   ],
   "touch": "touch.json"

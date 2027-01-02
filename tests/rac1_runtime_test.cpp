@@ -82,9 +82,10 @@ int main(int argc,char** argv) {
     api.game="rac1";api.version=disc->version;api.memory=ram.data();
     api.log=[](openrac_mod*,int,const char*){};
     api.setting_bool=[](openrac_mod*,const char*){return 1;};
+    api.setting_string=[](openrac_mod*,const char*){return "button";}; // the Square prompt
     api.function=&function;
     api.hook=[](openrac_mod*,const char*,const char*,void*,void**) -> int {
-        check(false,"no native vendor hook should be taken in RAC1");return -1;
+        check(false,"the button prompt takes no vendor hook in RAC1");return -1;
     };
     api.hud_text_set=[](openrac_mod*,const openrac_hud_text*,int) -> int {
         check(false,"legacy HUD should no longer be used");return -1;

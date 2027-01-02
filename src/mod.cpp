@@ -7,6 +7,7 @@
 #include "openrac/mod.hpp"
 #include "openrac/games/rac2.hpp"
 #include "purchase_plan.hpp"
+#include "vendor_item.hpp"
 
 #include <algorithm>
 #include <array>
@@ -78,10 +79,28 @@ bool s_touch_buy_visible = false;
 int s_notice_ticks = 0;
 int s_notice_cost = 0;
 
+// The "all ammo" item (the default), in place of the Square prompt.
+using IconFrame = int (*)(int, int);
+using GradientSprite = void (*)(int, int, int, int, int, openrac::gaddr);
+using MessageText = void (*)(openrac::gaddr);
+IconFrame s_icon_frame = nullptr;
+GradientSprite s_gradient_sprite = nullptr;
+MessageText s_message_text = nullptr;
+bool s_item = false;
+bool s_item_purchase = false; // the game's buy button was pressed on the item
+int s_opening_count = 0;      // the list's real length, while the vendor opens
+buy_all_ammo::Hint s_item_hint = buy_all_ammo::Hint::Hidden;
+constexpr auto kRows = buy_all_ammo::rac2_rows;
+
 void publish(buy_all_ammo::Hint hint, int cost = 0) {
     const auto bits = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cost)) << kHudCostShift) |
                       static_cast<std::uint64_t>(hint);
     s_hud.store(bits, std::memory_order_release);
+}
+
+openrac::gaddr glyph_table(const openrac::Mod& mod) {
+    return mod.relocate(mod.version() == "pal" ? 0x00263C70u :
+                        mod.version() == "ntsc2" ? 0x00263EB0u : 0x00263EF0u);
 }
 
 // Draw the native fill and text on the game thread; vector borders are drawn
@@ -115,8 +134,7 @@ void draw_hud(openrac::Mod& mod) {
     const float y = s_vector_prompt ? (panel_cy - 13.0f) * native_per_overlay_y : 215.0f;
     const float scale_y = pal && !s_vector_prompt ? 1.2f : 1.0f;
     const float offset_y = pal && !s_vector_prompt ? 4.0f : 0.0f;
-    const auto glyphs = mod.relocate(pal ? 0x00263C70u :
-                                    mod.version() == "ntsc2" ? 0x00263EB0u : 0x00263EF0u);
+    const auto glyphs = glyph_table(mod);
     if (!glyphs) return;
     openrac::StackFrame frame(mod, 192);
     const auto line = [&](const char* text, float at_y, float scale, std::uint32_t color) {
@@ -268,6 +286,9 @@ int candidates_at_vendor(const openrac::Mod& mod,
     std::array<bool, buy_all_ammo::kItems> seen{};
     for (int row = 0; row < count && out_count < buy_all_ammo::kItems; ++row) {
         const auto entry = vendor + kVendorEntries + static_cast<std::uint32_t>(row) * kVendorEntrySize;
+        // The mod's own row borrows a real row's item: that one is counted where it stands.
+        if (memory.read<std::uint32_t>(entry + buy_all_ammo::row_mark_offset) ==
+            buy_all_ammo::row_mark) continue;
         const int item = memory.read<std::int32_t>(entry);
         const int kind = memory.read<std::int32_t>(entry + 4u);
         if (kind != 1 || item < 0 || item >= buy_all_ammo::kItems) continue;
@@ -310,9 +331,246 @@ void buy(openrac::Mod& mod,
              " ammo types for " + std::to_string(plan.cost) + " bolts");
 }
 
+// The vendor's state while its weapon list is up; 0 otherwise.
+openrac::gaddr weapon_vendor(const openrac::Mod& mod, const Disc& disc) {
+    const auto& memory = mod.memory();
+    const auto mode = mod.relocate(disc.game_state);
+    const auto vendor = mod.relocate(disc.vendor);
+    if (!mode || !vendor || memory.read<std::int32_t>(mode) != 5 ||
+        memory.read<std::int32_t>(vendor + 0x50u) != 0) return 0;
+    return vendor;
+}
+
+// The vendor opens with the cursor at half the list's length, which it reads right after building
+// the list: a length of 1 puts it on the first row. The real one goes back before anything else
+// reads it.
+void finish_opening(openrac::Mod& mod, const Disc& disc) {
+    if (!s_opening_count) return;
+    auto memory = mod.memory();
+    const auto vendor = mod.relocate(disc.vendor);
+    if (vendor) {
+        memory.write<std::int32_t>(vendor + kRows.count, s_opening_count);
+        memory.write<std::int32_t>(vendor + 0x6Cu, 0); // the row's scroll to its place
+    }
+    s_opening_count = 0;
+}
+
+bool on_item(openrac::Mod& mod, const Disc& disc) {
+    finish_opening(mod, disc);
+    return buy_all_ammo::item_selected(mod.memory(), weapon_vendor(mod, disc), kRows);
+}
+
+// A quote from the list, also while the game's buy step is set.
+bool item_quote(openrac::Mod& mod, const Disc& disc, buy_all_ammo::Quote& quote,
+                openrac::gaddr& ammo_addr) {
+    auto memory = mod.memory();
+    const auto vendor = weapon_vendor(mod, disc);
+    if (!vendor) return false;
+    const int step = memory.read<std::int32_t>(vendor + kRows.buy_step);
+    if (step) memory.write<std::int32_t>(vendor + kRows.buy_step, 0);
+    std::array<buy_all_ammo::Candidate, buy_all_ammo::kItems> candidates{};
+    const int count = candidates_at_vendor(mod, disc, candidates, ammo_addr);
+    if (step) memory.write<std::int32_t>(vendor + kRows.buy_step, step);
+    if (count <= 0) return false;
+    quote = buy_all_ammo::make_quote(candidates, count, mod.bolts());
+    return true;
+}
+
+void say(openrac::Mod& mod, const char* text) {
+    // The game copies the text into its own buffer.
+    openrac::StackFrame frame(mod, 128);
+    const auto length = std::min<std::size_t>(std::char_traits<char>::length(text), 126);
+    for (std::size_t i = 0; i < length; ++i)
+        mod.memory().write<char>(frame.address() + static_cast<openrac::gaddr>(i), text[i]);
+    mod.memory().write<char>(frame.address() + static_cast<openrac::gaddr>(length), '\0');
+    s_message_text(frame.address());
+}
+
+void say_item(openrac::Mod& mod) {
+    char text[96];
+    if (s_notice_ticks > 0) {
+        std::snprintf(text, sizeof text, "Thank you! Ammo bought for %d bolts.", s_notice_cost);
+        say(mod, text);
+        return;
+    }
+    switch (s_item_hint) {
+        case buy_all_ammo::Hint::Full: say(mod, "All your weapons are full."); break;
+        case buy_all_ammo::Hint::Insufficient: say(mod, "You can't afford any ammo."); break;
+        case buy_all_ammo::Hint::Partial:
+            say(mod, "Not enough bolts to fill everything. Buy as much as you can."); break;
+        default: say(mod, "Buy ammo for all your weapons."); break;
+    }
+}
+
+// The item's tick. False when the list has no such row.
+bool item_tick(openrac::Mod& mod, const Disc& disc) {
+    finish_opening(mod, disc);
+    auto memory = mod.memory();
+    const auto vendor = weapon_vendor(mod, disc);
+    if (!buy_all_ammo::has_item(memory, vendor, kRows)) {
+        s_item_purchase = false;
+        return false;
+    }
+    if (s_notice_ticks > 0) --s_notice_ticks;
+    if (buy_all_ammo::item_selected(memory, vendor, kRows) &&
+        memory.read<std::int32_t>(vendor + kRows.buy_step) != 0) {
+        memory.write<std::int32_t>(vendor + kRows.buy_step, 0);
+        s_item_purchase = true;
+    }
+    buy_all_ammo::Quote quote;
+    openrac::gaddr ammo_addr = 0;
+    const bool quoted = item_quote(mod, disc, quote, ammo_addr);
+    if (s_item_purchase && quoted) {
+        if (quote.affordable.count > 0 && quote.affordable.cost > 0) {
+            buy(mod, ammo_addr, quote.affordable);
+            s_notice_ticks = mod.version() == "pal" ? 100 : 120;
+            s_notice_cost = quote.affordable.cost;
+            item_quote(mod, disc, quote, ammo_addr);
+        } else {
+            vendor_sound(mod, 2);
+        }
+        s_item_hint = buy_all_ammo::hint_for(quote);
+        say_item(mod);
+    }
+    s_item_purchase = false;
+    if (quoted) s_item_hint = buy_all_ammo::hint_for(quote);
+    // With everything full the row is the ammo row of one of the full weapons, and the game shows
+    // and refuses it as it does those. Else it is priced and bought as an item.
+    memory.write<std::int32_t>(vendor + kRows.rows + 4u,
+                               s_item_hint == buy_all_ammo::Hint::Full ? 1 : 0);
+    return true;
+}
+
+// The item in the vendor's row of icons: up to four of the weapons it fills, and ALL.
+void draw_item(openrac::Mod& mod, const Disc& disc, openrac::gaddr vendor) {
+    auto memory = mod.memory();
+    const int selected = memory.read<std::int32_t>(vendor + kRows.selected);
+    // The game draws five rows to the left of the cursor and six to its right.
+    if (selected > 5) return;
+    const bool pal = mod.version() == "pal";
+    const float scale_y = pal ? 1.076923f : 1.0f;
+    const auto screen_y = [&](float y) { return static_cast<int>(scale_y * y + 0.5f) + (pal ? 4 : 0); };
+    const int left = memory.read<std::int32_t>(vendor + 0x6Cu) - 47 + 56 * (5 - selected);
+    // Icons fade with their distance from the middle.
+    const auto alpha = [](float x) {
+        const float distance = x < 256.0f ? 256.0f - x : x - 256.0f;
+        return static_cast<std::uint32_t>(std::max(0, 128 - static_cast<int>(distance * 0.75f))) << 24;
+    };
+    const auto slots = mod.relocate(disc.slot);
+    const auto table = mod.relocate(disc.table);
+    const auto glyphs = glyph_table(mod);
+    if (!slots || !table || !glyphs) return;
+    const auto version_color = mod.hook_entry<openrac::rac2::Item_VersionColor>();
+    openrac::StackFrame frame(mod, 32);
+    const int count = memory.read<std::int32_t>(vendor + kRows.count);
+    int drawn = 0;
+    for (int row = 1; row < count && drawn < 4; ++row) {
+        const auto at = vendor + kRows.rows + static_cast<std::uint32_t>(row) * kRows.row_size;
+        const int item = memory.read<std::int32_t>(at);
+        if (item < 0 || item >= buy_all_ammo::kItems || memory.read<std::int32_t>(at + 4u) != 1) continue;
+        const auto record = table + memory.read<std::uint8_t>(slots + static_cast<std::uint32_t>(item)) * kRowSize;
+        const int icon = s_icon_frame(memory.read<std::uint16_t>(record + 0x3Cu), 0);
+        if (!icon) continue;
+        const std::uint32_t rgb =
+            (version_color ? version_color(memory.read<std::uint8_t>(record + 4u)) : 0xF0C070u) & 0xFFFFFFu;
+        const int x = left + 4 + 21 * (drawn % 2);
+        for (std::uint32_t corner = 0; corner < 4; ++corner)
+            memory.write<std::uint32_t>(frame.address() + corner * 4u,
+                alpha(static_cast<float>(x + (corner % 2 ? 19 : 0))) | rgb);
+        s_gradient_sprite(icon, x, screen_y(drawn < 2 ? 329.0f : 348.0f), 19,
+                          static_cast<int>(scale_y * 19.0f + 0.5f), frame.address());
+        ++drawn;
+    }
+    constexpr char all[] = "ALL";
+    constexpr float scale = 0.75f;
+    float width = 0.0f;
+    for (std::uint32_t i = 0; i < sizeof all; ++i) {
+        memory.write<char>(frame.address() + i, all[i]);
+        if (all[i]) width += memory.read<std::int8_t>(
+            glyphs + static_cast<std::uint8_t>(all[i]) * 4u + 3u) * scale;
+    }
+    const float middle = static_cast<float>(left + 25);
+    s_print(middle - width * 0.5f, static_cast<float>(screen_y(366.0f)), alpha(middle) | 0xF0F0F0u,
+            frame.address(), -1, scale, s_texture(2), glyphs);
+}
+
+void hook_item(openrac::Mod& mod, const Disc& disc) {
+    mod.hook<openrac::rac2::Vendor_BuildList>([&mod, &disc](auto original, std::int32_t hide_unowned) {
+        finish_opening(mod, disc);
+        auto memory = mod.memory();
+        const auto vendor = mod.relocate(disc.vendor);
+        if (!vendor) {
+            original(hide_unowned);
+            return;
+        }
+        // The vendor clears its state as it opens; a purchase rebuilds a list that had rows.
+        const bool opening = memory.read<std::int32_t>(vendor + kRows.count) == 0;
+        buy_all_ammo::clear_marks(memory, vendor, kRows);
+        original(hide_unowned);
+        if (!buy_all_ammo::insert_item(memory, vendor, kRows, false) || !opening) return;
+        s_notice_ticks = 0;
+        s_item_hint = buy_all_ammo::Hint::Buy;
+        s_opening_count = memory.read<std::int32_t>(vendor + kRows.count);
+        memory.write<std::int32_t>(vendor + kRows.count, 1);
+    });
+    mod.hook<openrac::rac2::Vendor_Price>([&mod, &disc](auto original) -> std::int32_t {
+        if (!on_item(mod, disc)) return original();
+        auto memory = mod.memory();
+        const auto step = mod.relocate(disc.vendor) + kRows.buy_step;
+        // The dialog opens (1) by asking the price, then waits (2). The item has no dialog: the
+        // next to ask the price, or the tick, ends it there and buys.
+        if (memory.read<std::int32_t>(step) == 1) return 0;
+        if (memory.read<std::int32_t>(step) != 0) {
+            memory.write<std::int32_t>(step, 0);
+            s_item_purchase = true;
+        }
+        buy_all_ammo::Quote quote;
+        openrac::gaddr ammo_addr = 0;
+        return item_quote(mod, disc, quote, ammo_addr) ? buy_all_ammo::shown_price(quote) : 0;
+    });
+    mod.hook<openrac::rac2::Vendor_Preview>([&mod, &disc](auto original) {
+        if (!on_item(mod, disc)) {
+            original();
+            return;
+        }
+        // The turning ammo model, as for any ammo row.
+        auto memory = mod.memory();
+        const auto kind = mod.relocate(disc.vendor) + kRows.rows + 4u;
+        const int before = memory.read<std::int32_t>(kind);
+        memory.write<std::int32_t>(kind, 1);
+        original();
+        memory.write<std::int32_t>(kind, before);
+        buy_all_ammo::Quote quote;
+        openrac::gaddr ammo_addr = 0;
+        if (item_quote(mod, disc, quote, ammo_addr)) s_item_hint = buy_all_ammo::hint_for(quote);
+        say_item(mod);
+    });
+    mod.hook<openrac::rac2::Text_ById>([&mod, &disc](auto original, std::int32_t id) -> std::int32_t {
+        if (!on_item(mod, disc)) return original(id);
+        const auto& memory = mod.memory();
+        const auto item = memory.read<std::uint32_t>(mod.relocate(disc.vendor) + kRows.rows);
+        const auto record = mod.relocate(disc.table) +
+                            memory.read<std::uint8_t>(mod.relocate(disc.slot) + item) * kRowSize;
+        if (id != memory.read<std::int32_t>(record + 8u)) return original(id);
+        // The game puts its own "Ammo" after the name of an ammo row, which the item is when full.
+        const auto name = mod.guest_text(
+            memory.read<std::int32_t>(mod.relocate(disc.vendor) + kRows.rows + 4u) == 1 ? "All" :
+            s_item_hint == buy_all_ammo::Hint::Partial ? "All Ammo (partial)" : "All Ammo");
+        return name ? static_cast<std::int32_t>(name) : original(id);
+    });
+}
+
 void tick(openrac::Mod& mod, const Disc& disc) {
     const bool square = s_square_just_pressed;
     s_square_just_pressed = false;
+
+    // With the item in the list the Square prompt is not needed. A list without room for it still
+    // gets the prompt.
+    if (s_item && item_tick(mod, disc)) {
+        publish(buy_all_ammo::Hint::Hidden);
+        touch_buy_button(mod, false);
+        return;
+    }
 
     std::array<buy_all_ammo::Candidate, buy_all_ammo::kItems> candidates{};
     openrac::gaddr ammo_addr = 0;
@@ -368,6 +626,18 @@ void load_rac2(openrac::Mod& mod) {
     s_scissor = mod.required_function<Scissor>(pal ? "func_002FD678" : us2 ? "func_002FD4B0" : "func_002FC620");
     s_sound = mod.required_function<Sound>(pal ? "func_002E6AC8" : us2 ? "func_002E6B30" : "func_002E5CF8");
     s_rect = mod.required_function<Rect>(pal ? "func_0027E338" : us2 ? "func_0027E4D0" : "func_0027DE50");
+    s_item_purchase = false;
+    s_opening_count = 0;
+    s_item_hint = buy_all_ammo::Hint::Hidden;
+    s_icon_frame = mod.function<IconFrame>(pal ? "func_0028EE08" : us2 ? "func_0028EDF0" : "func_0028E588");
+    s_gradient_sprite = mod.function<GradientSprite>(pal ? "func_0028F2D8" : us2 ? "func_0028F2C0" : "func_0028EA58");
+    s_message_text = mod.function<MessageText>(pal ? "func_002F9858" : us2 ? "func_002F9768" : "func_002F88D8");
+    s_item = mod.setting<std::string>("style") != "button";
+    if (s_item && !(s_icon_frame && s_gradient_sprite && s_message_text)) {
+        s_item = false;
+        mod.warn("RAC2 vendor item unavailable on this OpenRAC: using the Square prompt");
+    }
+    if (s_item) hook_item(mod, *disc);
     s_vector_prompt = false;
     s_panel_pixel = 0;
     if (s_show_hud && mod.has_overlay_images() && mod.has_overlay_phases()) {
@@ -384,9 +654,21 @@ void load_rac2(openrac::Mod& mod) {
     }
     // Render native fill before native text, with vector borders only on top.
     // If overlay initialization fails, use the original rectangular renderer.
-    mod.hook<openrac::rac2::Vendor_DrawList>([&mod](auto original) {
+    mod.hook<openrac::rac2::Vendor_DrawList>([&mod, disc](auto original) {
         draw_hud(mod);
-        original();
+        finish_opening(mod, *disc);
+        auto memory = mod.memory();
+        const auto vendor = s_item ? weapon_vendor(mod, *disc) : 0;
+        if (!buy_all_ammo::has_item(memory, vendor, kRows)) {
+            original();
+            return;
+        }
+        {
+            // The game would draw the borrowed weapon's icon.
+            const buy_all_ammo::WithoutItem without(memory, vendor, kRows);
+            original();
+        }
+        draw_item(mod, *disc, vendor);
     });
     mod.info(s_vector_prompt ? "RAC2 Buy All: native fill + native text + vector borders"
                              : "RAC2 Buy All: legacy native frame + text");
@@ -401,7 +683,7 @@ void load_rac2(openrac::Mod& mod) {
     });
 
     mod.on_frame([&mod, disc] { tick(mod, *disc); });
-    mod.info("Vendor Buy All 0.2.4: Square / Xbox X, vendor HUD and Android touch button");
+    mod.info("Vendor Buy All 0.3.0-dev.1: RAC2 " + std::string(s_item ? "vendor item" : "Square prompt"));
 }
 } // namespace
 
@@ -412,4 +694,4 @@ void load(openrac::Mod& mod) {
     else throw openrac::Error("Vendor Buy All supports RAC1 and RAC2");
 }
 }
-OPENRAC_MOD_CPP("vendor-buy-all", "0.2.4", load)
+OPENRAC_MOD_CPP("vendor-buy-all", "0.3.0-dev.1", load)
