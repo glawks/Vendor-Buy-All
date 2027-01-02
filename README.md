@@ -6,7 +6,8 @@ Buy ammunition for all your owned weapons in one action at the Gadgetron vendor 
 
 ## Features
 
-- **Buy all ammo:** press the control mapped to **Square** (PlayStation) / **X** (Xbox) while browsing the vendor's main weapon list.
+- **All Ammo vendor item:** like *Up Your Arsenal*, the vendor has an **All Ammo** item at the start of its list and opens with the cursor already on it. Press the normal buy button once to refill everything.
+- **Button prompt (optional):** prefer the earlier style? Set **Buy All style** to the button prompt and press the control mapped to **Square** (PlayStation) / **X** (Xbox) anywhere in the vendor's main weapon list.
 - **Normal shop prices:** refill each eligible, owned weapon using the vendor's current ammo prices. If you're short on bolts, the mod buys as much as you can afford in vendor-list order.
 - **Safe purchases:** skip unowned weapons, full ammo, weapon/upgrade purchases and stock the vendor does not sell. Normal individual purchases remain available; Buy All is disabled inside purchase-confirmation dialogs.
 - **Purchase feedback:** the vendor's own success or rejection sound, plus a HUD quote, full-ammo notice, insufficient-bolts status or brief confirmation.
@@ -19,7 +20,7 @@ Buy ammunition for all your owned weapons in one action at the Gadgetron vendor 
 | Ratchet & Clank | PAL, NTSC-U |
 | Ratchet & Clank 2: Going Commando | NTSC-U v1.01, PAL, NTSC-U v2.00 |
 
-The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. Version 0.2.4 requires **OpenRAC mod API 1.42 or later**.
+The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Intel/Apple Silicon and Android ARM64**. This version requires **OpenRAC mod API 1.42 or later**.
 
 ## Installation
 
@@ -32,7 +33,15 @@ The release includes native builds for **Windows x64, Linux x64/ARM64, macOS Int
 
 You can also [download the combined ZIP from GitHub Releases](https://github.com/glawks/Vendor-Buy-All/releases/latest), the combined release archive, and install it manually through the launcher. Individual platform ZIPs and `SHA256SUMS` are also available. The SDK-validated release packages include this README and the MIT licence.
 
-## HUD and controls
+## The All Ammo item
+
+The item shows the total price of refilling every owned weapon the vendor has ammo for. There is no confirmation dialog: one press buys. If you cannot afford everything, it shows and buys the part you can afford; if everything is full, it says so and the purchase is refused. Move the cursor off it to shop as usual.
+
+The mod uses the button prompt instead when the vendor's list has no room for another item, or when the running OpenRAC build lacks a function the item needs.
+
+## Button prompt: HUD and controls
+
+This section applies when **Buy All style** is set to the button prompt.
 
 **Ratchet & Clank (RAC1):** the Buy All prompt now uses OpenRAC's menu-overlay API, drawing a dark translucent panel with a compact live quote between the Buy and Exit monitors, above the weapon carousel. The `OPENRAC_UI_SQUARE` token displays the **native Square icon on PlayStation**, **X on Xbox**, or **the currently bound keyboard key**, automatically, without a manual controller-label setting.
 
@@ -41,6 +50,12 @@ The panel shows the purchase cost, partial-refill quote, ammo-full status or ins
 **Going Commando (RAC2):** the vendor prompt now uses procedural bevelled borders, native translucent fill and native vendor text with device-aware glyphs. Purchase logic is unchanged. The original native drawing path is retained if overlay initialization fails. The RAC2 panel is fixed below the native Buy control. **Show vendor ammo HUD** controls prompt visibility in both games; Buy All remains functional when the prompt is hidden.
 
 **Do not install it beside the upstream `ammo-max` mod**, which already includes Buy All. Disable the upstream copy when using this standalone mod to avoid duplicated purchases and HUD prompts.
+
+## Release notes — 0.3.0 (in development)
+
+- Added the All Ammo vendor item in both games. The vendor opens on it, so refilling every weapon is one press of the buy button.
+- Added the **Buy All style** setting. The previous Square / X prompt is still available there.
+- The item has been checked in simulated vendors for all five discs, not yet in the games themselves.
 
 ## Release notes — 0.2.4
 
